@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paradenge - Finans Takip</title>
+    <!-- Tailwind CSS (Tasarım için) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <style>
+      body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #1e293b; }
+      .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+      .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+      .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+      .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+      .logo-pulse { animation: pulse 2s infinite; }
+      @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+      .hide-scrollbar::-webkit-scrollbar { display: none; }
+      .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+
+    <!-- React ve Diğer Kütüphaneler (CDN üzerinden) -->
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "lucide-react": "https://esm.sh/lucide-react@0.263.1",
+        "date-fns": "https://esm.sh/date-fns@2.30.0",
+        "date-fns/locale": "https://esm.sh/date-fns@2.30.0/locale"
+      }
+    }
+    </script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="module">
+        import React, { useState, useEffect, useMemo } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { 
+            PlusCircle, Calendar as CalendarIcon, LayoutDashboard, Repeat, Bell, 
+            Sun, Moon, ChevronLeft, ChevronRight, CheckCircle2, XCircle, 
+            Trash2, Edit2, AlertCircle, X, Info, ArrowRight, Search, 
+            LayoutList, CalendarDays, ChevronDown, Clock
+        } from 'lucide-react';
+        import { 
+            startOfMonth, endOfMonth, parseISO, addDays, isBefore, 
+            eachDayOfInterval, startOfDay, format, isSameDay, subMonths, 
+            addMonths, getDay, isAfter 
+        } from 'date-fns';
+        import { tr } from 'date-fns/locale';
+
+        // --- TYPES & ENUMS (JavaScript Objelerine Dönüştürüldü) ---
+        const TransactionType = {
+            INCOME: 'GELİR',
+            EXPENSE: 'GİDER'
+        };
+
+        const Frequency = {
+            NONE: 'YOK',
+            DAILY: 'GÜNLÜK',
+            WEEKLY: 'HAFTALIK',
+            MONTHLY: 'AYLIK'
+        };
+
+        // --- COMPONENTS ---
+
+        // Logo
+        const Logo = ({ size = 24, className = "" }) => React.createElement("div", { className: `relative flex items-center justify-center ${className}` },
+            React.createElement("div", { className: "bg-white rounded-full p-1 shadow-inner" },
+                React.createElement("svg", { width: size, height: size, viewBox: "0 0 100 100", fill: "none", xmlns: "http://www.w3.org/2000/svg" },
+                    React.createElement("path", { d: "M50 10C27.9 10 10 27.9 10 50C10 72.1 27.9 90 50 90C72.1 90 90 72.1 90 50C90 27.9 72.1 10 50 10ZM50 82C32.3 82 18 67.7 18 50C18 32.3 32.3 18 50 18C67.7 18 82 32.3 82 50C82 67.7 67.7 82 50 82Z", fill: "#64748b" }),
+                    React.createElement("path", { d: "M35 65L35 45M45 65L45 35M55 65L55 55M65 65L65 25", stroke: "#ef4444", strokeWidth: "6", strokeLinecap: "round" }),
+                    React.createElement("path", { d: "M30 55C45 40 55 35 70 20", stroke: "#22c55e", strokeWidth: "8", strokeLinecap: "round" }),
+                    React.createElement("path", { d: "M70 20L60 20M70 20L70 30", stroke: "#22c55e", strokeWidth: "8", strokeLinecap: "round" })
+                )
+            )
+        );
+
+        // NotificationCenter
+        const NotificationCenter = ({ darkMode, transactions, onClose, onToggleStatus }) => {
+            const today = startOfDay(new Date());
+            const nextWeek = addDays(today, 7);
+
+            const notifications = useMemo(() => {
+                return transactions
+                .filter(t => {
+                    if (t.type !== TransactionType.EXPENSE || t.isPaid) return false;
+                    const txDate = startOfDay(parseISO(t.date));
+                    return isBefore(txDate, today) || (isAfter(txDate, today) && isBefore(txDate, nextWeek)) || isSameDay(txDate, today);
+                })
+                .sort((a, b) => parseISO(a.date).getTime() - parseISO(b.date).getTime());
+            }, [transactions]);
+
+            return React.createElement("div", { className: `fixed md:absolute right-0 md:right-0 top-0 md:top-14 h-full md:h-auto w-full md:w-[380px] rounded-none md:rounded-[2rem] shadow-2xl border z-50 overflow-hidden animate-in fade-in slide-in-from-top-5 duration-200 transition-colors ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100'}` },
+                React.createElement("div", { className: `p-5 border-b flex items-center justify-between transition-colors ${darkMode ? 'bg-slate-800/50 border-slate-800' : 'bg-slate-50/50 border-slate-50'}` },
+                    React.createElement("div", { className: "flex items-center gap-2" },
+                        React.createElement(Bell, { size: 18, className: "text-indigo-600" }),
+                        React.createElement("h3", { className: `font-black text-sm uppercase tracking-tight ${darkMode ? 'text-slate-200' : 'text-slate-800'}` }, "Ödeme Bildirimleri")
+                    ),
+                    React.createElement("button", { onClick: onClose, className: `p-1.5 rounded-full transition-colors ${darkMode ? 'text-slate-500 hover:bg-slate-700' : 'text-slate-400 hover:bg-white'}` },
+                        React.createElement(X, { size: 18 })
+                    )
+                ),
+                React.createElement("div", { className: "h-[calc(100%-80px)] md:max-h-[400px] overflow-y-auto p-4 space-y-3 custom-scrollbar" },
+                    notifications.length > 0 ? (
+                    notifications.map(t => {
+                        const txDate = startOfDay(parseISO(t.date));
+                        const isOverdue = isBefore(txDate, today);
+                        const isToday = isSameDay(txDate, today);
+
+                        return React.createElement("div", { key: t.id, className: `p-4 rounded-2xl border transition-all ${isOverdue ? (darkMode ? 'bg-rose-950/20 border-rose-900/40' : 'bg-rose-50 border-rose-100') : isToday ? (darkMode ? 'bg-amber-950/20 border-amber-900/40' : 'bg-amber-50 border-amber-100') : (darkMode ? 'bg-slate-800/50 border-slate-800' : 'bg-white border-slate-100')}` },
+                            React.createElement("div", { className: "flex justify-between items-start mb-2" },
+                                React.createElement("div", { className: "flex flex-col min-w-0" },
+                                    React.createElement("span", { className: `font-bold text-sm truncate max-w-[150px] sm:max-w-[180px] ${darkMode ? 'text-slate-200' : 'text-slate-800'}` }, t.description),
+                                    React.createElement("div", { className: "flex items-center gap-1.5 mt-0.5" },
+                                        React.createElement(CalendarIcon, { size: 10, className: "text-slate-400" }),
+                                        React.createElement("span", { className: `text-[10px] font-bold ${darkMode ? 'text-slate-500' : 'text-slate-500'}` }, format(txDate, 'd MMMM', { locale: tr }))
+                                    )
+                                ),
+                                React.createElement("div", { className: `text-[8px] font-black px-2 py-0.5 rounded-full shrink-0 ${isOverdue ? 'bg-rose-600 text-white' : isToday ? 'bg-amber-500 text-white' : 'bg-indigo-100 text-indigo-600'}` },
+                                    isOverdue ? 'GECİKMİŞ' : isToday ? 'BUGÜN' : 'YAKLAŞIYOR'
+                                )
+                            ),
+                            React.createElement("div", { className: "flex items-center justify-between mt-3" },
+                                React.createElement("span", { className: `font-black text-sm ${isOverdue ? (darkMode ? 'text-rose-400' : 'text-rose-700') : (darkMode ? 'text-slate-300' : 'text-slate-700')}` },
+                                    t.amount.toLocaleString('tr-TR') + " ₺"
+                                ),
+                                React.createElement("button", { 
+                                    onClick: () => onToggleStatus(t.id),
+                                    className: `flex items-center gap-1.5 px-3 py-1.5 border rounded-xl text-[10px] font-black transition-all shadow-sm ${darkMode ? 'bg-slate-800 border-slate-700 text-emerald-400 hover:bg-slate-700 hover:border-emerald-900/50' : 'bg-white border-slate-200 text-emerald-600 hover:bg-emerald-50 hover:border-emerald-100'}`
+                                },
+                                    React.createElement(CheckCircle2, { size: 12 }),
+                                    " ÖDENDİ YAP"
+                                )
+                            )
+                        );
+                    })
+                    ) : (
+                    React.createElement("div", { className: "py-12 text-center space-y-3" },
+                        React.createElement("div", { className: `w-12 h-12 rounded-full flex items-center justify-center mx-auto ${darkMode ? 'bg-slate-800' : 'bg-slate-50'}` },
+                            React.createElement(Clock, { size: 24, className: darkMode ? 'text-slate-700' : 'text-slate-200' })
+                        ),
+                        React.createElement("p", { className: "text-slate-400 text-xs font-bold uppercase tracking-widest" }, "Yakın zamanda ödemeniz yok")
+                    )
+                    )
+                )
+            );
+        };
+
+        // TransactionForm
+        const TransactionForm = ({ darkMode, onClose, onSubmit, initialData }) => {
+            const [description, setDescription] = useState(initialData?.description || '');
+            const [amount, setAmount] = useState(initialData?.amount.toString() || '');
+            const [type, setType] = useState(initialData?.type || TransactionType.EXPENSE);
+            const [date, setDate] = useState(initialData?.date || format(new Date(), 'yyyy-MM-dd'));
+            const [isPaid, setIsPaid] = useState(initialData?.isPaid ?? (type === TransactionType.INCOME));
+            const [useRange, setUseRange] = useState(false);
+            const [endDate, setEndDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (!description || !amount || !date) return;
+                onSubmit({
+                    description,
+                    amount: parseFloat(amount),
+                    type,
+                    date,
+                    category: 'Genel',
+                    isPaid: type === TransactionType.INCOME ? true : isPaid,
+                    frequency: Frequency.NONE,
+                    endDate: useRange ? endDate : undefined
+                });
+            };
+
+            const handleTypeChange = (newType) => {
+                setType(newType);
+                if (newType === TransactionType.INCOME) { setIsPaid(true); } 
+                else if (!initialData) { setIsPaid(false); }
+            };
+
+            return React.createElement("div", { className: `fixed inset-0 z-50 flex items-center justify-center p-4 transition-all duration-300 ${darkMode ? 'bg-black/80' : 'bg-slate-900/60'} backdrop-blur-sm` },
+                React.createElement("div", { className: `rounded-[2.5rem] w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border max-h-[90vh] flex flex-col transition-colors ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}` },
+                    React.createElement("div", { className: `px-8 pt-8 pb-6 flex items-center justify-between sticky top-0 z-10 ${darkMode ? 'bg-slate-900' : 'bg-white'}` },
+                        React.createElement("h2", { className: `text-2xl font-black tracking-tight ${darkMode ? 'text-slate-100' : 'text-slate-800'}` }, initialData ? 'Kaydı Düzenle' : 'Yeni Kayıt Ekle'),
+                        React.createElement("button", { onClick: onClose, className: `p-2.5 rounded-full transition-all active:scale-95 ${darkMode ? 'bg-slate-800 text-slate-500 hover:text-slate-300' : 'bg-slate-100 text-slate-400 hover:bg-rose-100 hover:text-rose-600'}` }, React.createElement(X, { size: 20 }))
+                    ),
+                    React.createElement("form", { onSubmit: handleSubmit, className: "px-8 pb-8 space-y-6 overflow-y-auto custom-scrollbar" },
+                        React.createElement("div", { className: `flex p-1.5 rounded-[1.5rem] border transition-colors ${darkMode ? 'bg-slate-800 border-slate-700/50' : 'bg-slate-100 border-slate-200/50'}` },
+                            React.createElement("button", { type: "button", onClick: () => handleTypeChange(TransactionType.EXPENSE), className: `flex-1 py-3 text-[11px] font-black rounded-2xl transition-all uppercase tracking-widest ${type === TransactionType.EXPENSE ? (darkMode ? 'bg-rose-600 text-white' : 'bg-white text-rose-600 shadow-md ring-1 ring-rose-100') : 'text-slate-500 hover:text-slate-400'}` }, "BORÇ / GİDER"),
+                            React.createElement("button", { type: "button", onClick: () => handleTypeChange(TransactionType.INCOME), className: `flex-1 py-3 text-[11px] font-black rounded-2xl transition-all uppercase tracking-widest ${type === TransactionType.INCOME ? (darkMode ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-600 shadow-md ring-1 ring-emerald-100') : 'text-slate-500 hover:text-slate-400'}` }, "GELİR")
+                        ),
+                        React.createElement("div", { className: "space-y-5" },
+                            React.createElement("div", null,
+                                React.createElement("label", { className: "block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-2 ml-1" }, "Açıklama"),
+                                React.createElement("div", { className: "group relative" },
+                                    React.createElement("div", { className: "absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-indigo-500 transition-colors" }, React.createElement(Info, { size: 18 })),
+                                    React.createElement("input", { type: "text", value: description, onChange: (e) => setDescription(e.target.value), className: `w-full pl-12 pr-4 py-4 border-2 rounded-2xl outline-none font-bold transition-all shadow-sm ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-600' : 'bg-slate-50 border-slate-100 focus:bg-white text-slate-900 placeholder:text-slate-300'}`, placeholder: "Örn: Ev Kirası", required: true })
+                                )
+                            ),
+                            React.createElement("div", null,
+                                React.createElement("label", { className: "block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-2 ml-1" }, "Tutar (₺)"),
+                                React.createElement("div", { className: "group relative" },
+                                    React.createElement("span", { className: "absolute left-4 top-1/2 -translate-y-1/2 font-black text-slate-500 transition-colors" }, "₺"),
+                                    React.createElement("input", { type: "number", step: "0.01", value: amount, onChange: (e) => setAmount(e.target.value), className: `w-full pl-9 pr-4 py-4 border-2 rounded-2xl outline-none font-black text-lg transition-all shadow-sm ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-100 focus:bg-white text-slate-900'}`, placeholder: "0.00", required: true })
+                                )
+                            ),
+                            React.createElement("div", { className: "space-y-3" },
+                                React.createElement("div", { className: "flex items-center justify-between px-1" },
+                                    React.createElement("label", { className: "block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]" }, "Tarih"),
+                                    !initialData && React.createElement("button", { type: "button", onClick: () => setUseRange(!useRange), className: `text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all border ${useRange ? 'bg-indigo-600 text-white border-indigo-600' : darkMode ? 'bg-slate-800 text-indigo-400 border-slate-700 hover:bg-slate-700' : 'bg-white text-indigo-600 border-indigo-100 hover:bg-indigo-50'}` }, useRange ? 'TEK GÜN' : 'ARALIK EKLE')
+                                ),
+                                React.createElement("div", { className: `grid gap-3 ${useRange ? 'grid-cols-2' : 'grid-cols-1'}` },
+                                    React.createElement("div", { className: "group relative" },
+                                        React.createElement("div", { className: "absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" }, React.createElement(CalendarIcon, { size: 18 })),
+                                        React.createElement("input", { type: "date", value: date, onChange: (e) => setDate(e.target.value), className: `w-full pl-12 pr-4 py-4 border-2 rounded-2xl outline-none font-bold transition-all shadow-sm ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-100 focus:bg-white text-slate-900'}`, required: true })
+                                    ),
+                                    useRange && React.createElement("div", { className: "group relative" },
+                                        React.createElement("div", { className: "absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" }, React.createElement(CalendarIcon, { size: 18 })),
+                                        React.createElement("input", { type: "date", value: endDate, min: date, onChange: (e) => setEndDate(e.target.value), className: `w-full pl-12 pr-4 py-4 border-2 rounded-2xl outline-none font-bold transition-all shadow-sm ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-100 focus:bg-white text-slate-900'}`, required: true })
+                                    )
+                                )
+                            ),
+                            type === TransactionType.EXPENSE && React.createElement("div", { onClick: () => setIsPaid(!isPaid), className: `flex items-center gap-4 p-5 rounded-[2rem] border-2 transition-all cursor-pointer select-none group shadow-sm ${isPaid ? (darkMode ? 'bg-emerald-950/20 border-emerald-900/40' : 'bg-emerald-50 border-emerald-100') : (darkMode ? 'bg-rose-950/20 border-rose-900/40' : 'bg-rose-50 border-rose-100')}` },
+                                React.createElement("div", { className: `w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm transition-all group-hover:scale-110 ${isPaid ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}` }, isPaid ? React.createElement(CheckCircle2, { size: 28 }) : React.createElement(XCircle, { size: 28 })),
+                                React.createElement("div", { className: "flex-1" },
+                                    React.createElement("div", { className: `text-[11px] font-black uppercase tracking-[0.15em] ${isPaid ? (darkMode ? 'text-emerald-400' : 'text-emerald-700') : (darkMode ? 'text-rose-400' : 'text-rose-700')}` }, isPaid ? 'ÖDENDİ (GİDER)' : 'HENÜZ ÖDENMEDİ (BORÇ)'),
+                                    React.createElement("div", { className: "text-[10px] font-bold text-slate-500 mt-1" }, "Durumu değiştirmek için dokun")
+                                )
+                            )
+                        ),
+                        React.createElement("div", { className: "pt-4 flex gap-4" },
+                            React.createElement("button", { type: "button", onClick: onClose, className: `flex-1 px-4 py-4 font-black rounded-2xl transition-all uppercase text-[11px] tracking-widest active:scale-95 ${darkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-600'}` }, "İptal"),
+                            React.createElement("button", { type: "submit", className: "flex-[2] px-4 py-4 bg-indigo-600 text-white font-black rounded-2xl hover:bg-indigo-700 transition-all shadow-xl uppercase text-[11px] tracking-widest flex items-center justify-center gap-2 active:scale-95" }, initialData ? 'GÜNCELLE' : 'KAYDET', !initialData && useRange && React.createElement(ArrowRight, { size: 14 }))
+                        )
+                    )
+                )
+            );
+        };
+
+        // TransactionList
+        const TransactionList = ({ darkMode, transactions, onToggleStatus, onDelete, onEdit }) => {
+            const [searchTerm, setSearchTerm] = useState('');
+            const [filterType, setFilterType] = useState('all');
+            const [expandedMonths, setExpandedMonths] = useState([]);
+
+            const toggleMonth = (monthKey) => {
+                setExpandedMonths(prev => prev.includes(monthKey) ? prev.filter(m => m !== monthKey) : [...prev, monthKey]);
+            };
+
+            const filtered = useMemo(() => {
+                return transactions.filter(t => {
+                    const match = t.description.toLowerCase().includes(searchTerm.toLowerCase());
+                    const typeMatch = filterType === 'all' || t.type === filterType;
+                    return match && typeMatch;
+                }).sort((a, b) => parseISO(b.date).getTime() - parseISO(a.date).getTime());
+            }, [transactions, searchTerm, filterType]);
+
+            const { totalFilteredIncome, totalFilteredPaid, totalFilteredUnpaid } = useMemo(() => {
+                return filtered.reduce((acc, t) => {
+                    if (t.type === TransactionType.INCOME) { acc.totalFilteredIncome += t.amount; } 
+                    else { if (t.isPaid) acc.totalFilteredPaid += t.amount; else acc.totalFilteredUnpaid += t.amount; }
+                    return acc;
+                }, { totalFilteredIncome: 0, totalFilteredPaid: 0, totalFilteredUnpaid: 0 });
+            }, [filtered]);
+
+            const monthlyGrouped = useMemo(() => {
+                const groups = {};
+                filtered.forEach(t => {
+                    const monthKey = format(parseISO(t.date), 'yyyy-MM');
+                    if (!groups[monthKey]) { groups[monthKey] = { transactions: [], income: 0, paid: 0, unpaid: 0 }; }
+                    groups[monthKey].transactions.push(t);
+                    if (t.type === TransactionType.INCOME) { groups[monthKey].income += t.amount; } 
+                    else { if (t.isPaid) groups[monthKey].paid += t.amount; else groups[monthKey].unpaid += t.amount; }
+                });
+                return Object.entries(groups).sort((a, b) => b[0].localeCompare(a[0]));
+            }, [filtered]);
+
+            return React.createElement("div", { className: "space-y-6 pb-32" },
+                React.createElement("div", { className: `rounded-[2.5rem] p-6 md:p-8 border shadow-sm space-y-6 transition-colors ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}` },
+                    React.createElement("div", { className: "flex items-center justify-between" },
+                        React.createElement("div", { className: "flex items-center gap-3" },
+                            React.createElement(LayoutList, { size: 24, className: "text-indigo-600" }),
+                            React.createElement("h2", { className: `text-xl font-black tracking-tight ${darkMode ? 'text-slate-100' : 'text-slate-800'}` }, "İşlem Geçmişi")
+                        )
+                    ),
+                    React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-3 gap-3" },
+                        React.createElement("div", { className: `rounded-2xl p-4 border ${darkMode ? 'bg-emerald-950/20 border-emerald-900/30' : 'bg-emerald-50 border-emerald-100'}` },
+                            React.createElement("p", { className: `text-[8px] font-black uppercase tracking-widest mb-1 ${darkMode ? 'text-emerald-500' : 'text-emerald-600'}` }, "GELİR"),
+                            React.createElement("p", { className: `text-lg font-black tracking-tighter ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}` }, totalFilteredIncome.toLocaleString('tr-TR') + " ₺")
+                        ),
+                        React.createElement("div", { className: `rounded-2xl p-4 border ${darkMode ? 'bg-indigo-950/20 border-indigo-900/30' : 'bg-indigo-50 border-indigo-100'}` },
+                            React.createElement("p", { className: `text-[8px] font-black uppercase tracking-widest mb-1 ${darkMode ? 'text-indigo-400' : 'text-indigo-600'}` }, "GİDER (ÖDENEN)"),
+                            React.createElement("p", { className: `text-lg font-black tracking-tighter ${darkMode ? 'text-indigo-400' : 'text-indigo-700'}` }, totalFilteredPaid.toLocaleString('tr-TR') + " ₺")
+                        ),
+                        React.createElement("div", { className: `rounded-2xl p-4 border ${darkMode ? 'bg-rose-950/20 border-rose-900/30' : 'bg-rose-50 border-rose-100'}` },
+                            React.createElement("p", { className: `text-[8px] font-black uppercase tracking-widest mb-1 ${darkMode ? 'text-rose-500' : 'text-rose-600'}` }, "ÖDENECEK BORÇ"),
+                            React.createElement("p", { className: `text-lg font-black tracking-tighter ${darkMode ? 'text-rose-400' : 'text-rose-700'}` }, totalFilteredUnpaid.toLocaleString('tr-TR') + " ₺")
+                        )
+                    ),
+                    React.createElement("div", { className: "flex flex-col sm:flex-row gap-4" },
+                        React.createElement("div", { className: "relative flex-1" },
+                            React.createElement(Search, { className: `absolute left-4 top-1/2 -translate-y-1/2 ${darkMode ? 'text-slate-600' : 'text-slate-300'}`, size: 18 }),
+                            React.createElement("input", { type: "text", placeholder: "İşlemlerde ara...", value: searchTerm, onChange: e => setSearchTerm(e.target.value), className: `w-full pl-12 pr-4 py-4 border rounded-2xl text-sm font-bold outline-none focus:ring-2 focus:ring-indigo-500 transition-all ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-200 placeholder:text-slate-600' : 'bg-slate-50 border-slate-100 text-slate-700 placeholder:text-slate-300'}` })
+                        ),
+                        React.createElement("div", { className: `flex gap-1.5 p-1 rounded-2xl border ${darkMode ? 'bg-slate-800 border-slate-700/50' : 'bg-slate-100 border-slate-200/50'}` },
+                            ['all', TransactionType.INCOME, TransactionType.EXPENSE].map(type => 
+                                React.createElement("button", { key: type, onClick: () => setFilterType(type), className: `px-4 py-2.5 rounded-xl text-[10px] font-black transition-all ${filterType === type ? (darkMode ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-600 shadow-sm') : darkMode ? 'text-slate-500 hover:text-slate-400' : 'text-slate-500 hover:text-slate-700'}` }, type === 'all' ? 'HEPSİ' : type)
+                            )
+                        )
+                    )
+                ),
+                React.createElement("div", { className: "space-y-4" },
+                    monthlyGrouped.length > 0 ? monthlyGrouped.map(([monthKey, data]) => {
+                        const isExpanded = expandedMonths.includes(monthKey);
+                        return React.createElement("div", { key: monthKey, className: "space-y-2" },
+                            React.createElement("button", { onClick: () => toggleMonth(monthKey), className: `w-full text-left rounded-[2rem] p-5 border flex items-center justify-between gap-4 transition-all active:scale-[0.98] ${darkMode ? `border-slate-800 ${isExpanded ? 'bg-slate-800 shadow-inner' : 'bg-slate-900 shadow-sm'}` : `border-slate-100 shadow-sm ${isExpanded ? 'bg-slate-50 border-indigo-100' : 'bg-white'}`}` },
+                                React.createElement("div", { className: "flex items-center gap-4 flex-1 min-w-0" },
+                                    React.createElement("div", { className: `w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-colors ${isExpanded ? 'bg-indigo-600 text-white' : darkMode ? 'bg-indigo-900/20 text-indigo-400' : 'bg-indigo-50 text-indigo-600'}` }, React.createElement(CalendarDays, { size: 24 })),
+                                    React.createElement("div", { className: "flex flex-col md:flex-row md:items-center gap-3 md:gap-8 flex-1 min-w-0" },
+                                        React.createElement("div", { className: "min-w-[120px]" },
+                                            React.createElement("h3", { className: `text-lg font-black capitalize truncate ${darkMode ? 'text-slate-100' : 'text-slate-800'}` }, format(parseISO(`${monthKey}-01`), 'MMMM yyyy', { locale: tr })),
+                                            React.createElement("p", { className: `text-[9px] font-black uppercase tracking-widest ${darkMode ? 'text-slate-500' : 'text-slate-400'}` }, data.transactions.length + " İşlem")
+                                        ),
+                                        React.createElement("div", { className: "flex flex-wrap items-center gap-4 md:gap-6" },
+                                            React.createElement("div", { className: "flex flex-col" }, React.createElement("span", { className: `text-[8px] font-black uppercase ${darkMode ? 'text-emerald-500' : 'text-emerald-600'}` }, "GELİR"), React.createElement("span", { className: `text-sm font-black ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}` }, data.income.toLocaleString('tr-TR') + " ₺")),
+                                            React.createElement("div", { className: "w-px h-6 bg-slate-200 dark:bg-slate-700 hidden md:block" }),
+                                            React.createElement("div", { className: "flex flex-col" }, React.createElement("span", { className: `text-[8px] font-black uppercase ${darkMode ? 'text-indigo-400' : 'text-indigo-600'}` }, "GİDER"), React.createElement("span", { className: `text-sm font-black ${darkMode ? 'text-indigo-400' : 'text-indigo-700'}` }, data.paid.toLocaleString('tr-TR') + " ₺")),
+                                            React.createElement("div", { className: "w-px h-6 bg-slate-200 dark:bg-slate-700 hidden md:block" }),
+                                            React.createElement("div", { className: "flex flex-col" }, React.createElement("span", { className: `text-[8px] font-black uppercase ${darkMode ? 'text-rose-500' : 'text-rose-600'}` }, "BORÇ"), React.createElement("span", { className: `text-sm font-black ${darkMode ? 'text-rose-400' : 'text-rose-700'}` }, data.unpaid.toLocaleString('tr-TR') + " ₺"))
+                                        )
+                                    )
+                                ),
+                                React.createElement("div", { className: `p-2 rounded-full transition-all shrink-0 ${isExpanded ? 'bg-indigo-100 text-indigo-600 rotate-180' : 'text-slate-400'}` }, React.createElement(ChevronDown, { size: 20 }))
+                            ),
+                            isExpanded && React.createElement("div", { className: "grid gap-2 pl-4 md:pl-16 animate-in slide-in-from-top-2 duration-300" },
+                                data.transactions.map(t => {
+                                    const isIncome = t.type === TransactionType.INCOME;
+                                    const txDate = parseISO(t.date);
+                                    return React.createElement("div", { key: t.id, className: `p-4 rounded-2xl border flex items-center justify-between group shadow-sm transition-all hover:border-indigo-300 ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100'}` },
+                                        React.createElement("div", { className: "flex items-center gap-4 min-w-0" },
+                                            React.createElement("div", { className: "flex flex-col items-center justify-center shrink-0 w-8" },
+                                                React.createElement("span", { className: `text-[10px] font-black ${darkMode ? 'text-slate-400' : 'text-slate-500'}` }, format(txDate, 'dd')),
+                                                React.createElement("span", { className: `text-[7px] font-black uppercase ${darkMode ? 'text-slate-600' : 'text-slate-400'}` }, format(txDate, 'EEE', { locale: tr }))
+                                            ),
+                                            React.createElement("button", { onClick: () => !isIncome && onToggleStatus(t.id), className: `transition-all shrink-0 ${isIncome || t.isPaid ? 'text-emerald-500' : 'text-rose-500'}` },
+                                                isIncome || t.isPaid ? React.createElement(CheckCircle2, { size: 24 }) : React.createElement(XCircle, { size: 24 })
+                                            ),
+                                            React.createElement("div", { className: "min-w-0" },
+                                                React.createElement("div", { className: `font-bold text-xs truncate ${darkMode ? 'text-slate-200' : 'text-slate-800'}` }, t.description),
+                                                React.createElement("div", { className: "flex items-center gap-2 mt-1" },
+                                                    React.createElement("span", { className: `text-[7px] font-black px-1.5 py-0.5 rounded-md ${isIncome ? 'bg-emerald-500/10 text-emerald-500' : t.isPaid ? 'bg-indigo-500/10 text-indigo-500' : 'bg-rose-500/10 text-rose-500'}` },
+                                                        isIncome ? 'GELİR' : t.isPaid ? 'ÖDENDİ / GİDER' : 'BORÇ / ÖDENECEK'
+                                                    )
+                                                )
+                                            )
+                                        ),
+                                        React.createElement("div", { className: "flex items-center gap-3 shrink-0" },
+                                            React.createElement("div", { className: `font-black text-sm tracking-tight ${isIncome ? 'text-emerald-600' : t.isPaid ? 'text-indigo-600' : 'text-rose-600'}` }, (isIncome ? '+' : '-') + t.amount.toLocaleString('tr-TR') + " ₺"),
+                                            React.createElement("div", { className: "flex gap-1 md:opacity-0 group-hover:opacity-100 transition-all" },
+                                                React.createElement("button", { onClick: () => onEdit(t), className: "p-1.5 text-slate-400 hover:text-indigo-600" }, React.createElement(Edit2, { size: 14 })),
+                                                React.createElement("button", { onClick: () => onDelete(t.id), className: "p-1.5 text-slate-400 hover:text-rose-600" }, React.createElement(Trash2, { size: 14 }))
+                                            )
+                                        )
+                                    );
+                                })
+                            )
+                        );
+                    }) : (
+                        React.createElement("div", { className: `py-32 text-center rounded-[3rem] border border-dashed transition-colors ${darkMode ? 'bg-slate-900/30 border-slate-800' : 'bg-white border-slate-200'}` },
+                            React.createElement(LayoutList, { size: 48, className: `mx-auto mb-4 ${darkMode ? 'text-slate-800' : 'text-slate-100'}` }),
+                            React.createElement("p", { className: "text-slate-400 text-xs font-black uppercase tracking-widest" }, "Hiçbir işlem kaydı bulunamadı.")
+                        )
+                    )
+                )
+            );
+        };
+
+        // Dashboard
+        const Dashboard = ({ darkMode, stats, transactions, selectedDate, setSelectedDate, onToggleStatus, onDelete, onEdit }) => {
+            const monthName = format(selectedDate, 'MMMM yyyy', { locale: tr });
+            
+            const calendarDays = useMemo(() => {
+                const start = startOfMonth(selectedDate);
+                const end = endOfMonth(selectedDate);
+                const days = eachDayOfInterval({ start, end });
+                const firstDayOfWeek = getDay(start); 
+                const emptyDays = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
+                return { emptyDays, days };
+            }, [selectedDate]);
+
+            const dailyTransactions = useMemo(() => {
+                return transactions.filter(t => isSameDay(parseISO(t.date), selectedDate))
+                .sort((a, b) => parseISO(b.date).getTime() - parseISO(a.date).getTime());
+            }, [transactions, selectedDate]);
+
+            const getDailyExpenseTotal = (day) => {
+                const total = transactions
+                .filter(t => t.type === TransactionType.EXPENSE && isSameDay(parseISO(t.date), day))
+                .reduce((sum, t) => sum + t.amount, 0);
+                return total > 0 ? (total > 999 ? `${(total/1000).toFixed(1)}k` : total) : 0;
+            };
+
+            const weekDays = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
+
+            return React.createElement("div", { className: "space-y-6 pb-24" },
+                React.createElement("div", { className: `rounded-[2.5rem] p-6 md:p-8 border shadow-sm transition-colors ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}` },
+                    React.createElement("div", { className: "flex justify-between items-center mb-8" },
+                        React.createElement("div", { className: "flex items-center gap-3" },
+                            React.createElement("div", { className: `w-10 h-10 rounded-xl flex items-center justify-center ${darkMode ? 'bg-indigo-900/30' : 'bg-indigo-50'}` }, React.createElement(CalendarIcon, { className: "text-indigo-600", size: 20 })),
+                            React.createElement("h2", { className: `text-xl font-black uppercase tracking-tight ${darkMode ? 'text-slate-100' : 'text-slate-800'}` }, monthName)
+                        ),
+                        React.createElement("div", { className: "flex gap-2" },
+                            React.createElement("button", { onClick: () => setSelectedDate(subMonths(selectedDate, 1)), className: `p-2.5 rounded-full border ${darkMode ? 'hover:bg-slate-800 text-slate-500 border-slate-800' : 'hover:bg-slate-50 text-slate-400 border-slate-100'}` }, React.createElement(ChevronLeft, { size: 20 })),
+                            React.createElement("button", { onClick: () => setSelectedDate(addMonths(selectedDate, 1)), className: `p-2.5 rounded-full border ${darkMode ? 'hover:bg-slate-800 text-slate-500 border-slate-800' : 'hover:bg-slate-50 text-slate-400 border-slate-100'}` }, React.createElement(ChevronRight, { size: 20 }))
+                        )
+                    ),
+                    React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-4" },
+                        React.createElement("div", { className: `rounded-[2rem] p-6 border ${darkMode ? 'bg-rose-950/20 border-rose-900/30' : 'bg-rose-50 border-rose-100'}` },
+                            React.createElement("div", { className: "flex items-center justify-between mb-2" },
+                                React.createElement("span", { className: `text-[10px] font-black uppercase tracking-widest ${darkMode ? 'text-rose-400' : 'text-rose-600'}` }, "Ödenecek Borçlarım"),
+                                React.createElement(AlertCircle, { size: 16, className: "text-rose-400" })
+                            ),
+                            React.createElement("div", { className: `text-3xl font-black ${darkMode ? 'text-rose-500' : 'text-rose-700'}` }, stats.totalUnpaidExpense.toLocaleString('tr-TR') + " ₺")
+                        ),
+                        React.createElement("div", { className: `rounded-[2rem] p-6 border ${darkMode ? 'bg-emerald-950/20 border-emerald-900/30' : 'bg-emerald-50 border-emerald-100'}` },
+                            React.createElement("div", { className: "flex items-center justify-between mb-2" },
+                                React.createElement("span", { className: `text-[10px] font-black uppercase tracking-widest ${darkMode ? 'text-emerald-400' : 'text-emerald-600'}` }, "Ödenen Giderler"),
+                                React.createElement(CheckCircle2, { size: 16, className: "text-emerald-400" })
+                            ),
+                            React.createElement("div", { className: `text-3xl font-black ${darkMode ? 'text-emerald-500' : 'text-emerald-700'}` }, stats.totalPaidExpense.toLocaleString('tr-TR') + " ₺")
+                        )
+                    )
+                ),
+                React.createElement("div", { className: `rounded-[2.5rem] p-6 md:p-8 border shadow-sm transition-colors ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}` },
+                    React.createElement("div", { className: "grid grid-cols-7 gap-2" },
+                        weekDays.map(wd => React.createElement("div", { key: wd, className: `text-center text-[10px] font-black py-2 uppercase ${darkMode ? 'text-slate-600' : 'text-slate-400'}` }, wd)),
+                        Array.from({ length: calendarDays.emptyDays }).map((_, i) => React.createElement("div", { key: `empty-${i}`, className: "aspect-square" })),
+                        calendarDays.days.map(day => {
+                            const isSelected = isSameDay(day, selectedDate);
+                            const expenseTotal = getDailyExpenseTotal(day);
+                            return React.createElement("button", { key: day.toISOString(), onClick: () => setSelectedDate(day), className: `aspect-square rounded-2xl flex flex-col items-center justify-center transition-all relative border ${isSelected ? 'bg-indigo-600 text-white border-indigo-600 shadow-xl' : darkMode ? 'bg-slate-900 text-slate-400 border-slate-800' : 'bg-white text-slate-600 border-slate-100'}` },
+                                React.createElement("span", { className: `text-xs md:text-sm font-black ${isSelected ? 'text-white' : darkMode ? 'text-slate-300' : 'text-slate-700'}` }, format(day, 'd')),
+                                expenseTotal !== 0 && React.createElement("div", { className: `mt-0.5 text-[8px] font-black px-1.5 rounded-md ${isSelected ? 'bg-white/20 text-white' : 'bg-rose-500/10 text-rose-500'}` }, expenseTotal)
+                            );
+                        })
+                    )
+                ),
+                React.createElement("div", { className: "space-y-4" },
+                    React.createElement("h3", { className: `font-black text-xl px-2 ${darkMode ? 'text-slate-100' : 'text-slate-800'}` }, format(selectedDate, 'd MMMM', { locale: tr }) + " İşlemleri"),
+                    React.createElement("div", { className: "space-y-3" },
+                        dailyTransactions.length > 0 ? dailyTransactions.map(t => {
+                            const isIncome = t.type === TransactionType.INCOME;
+                            return React.createElement("div", { key: t.id, className: `p-5 rounded-[2rem] border shadow-sm flex items-center justify-between gap-4 transition-all ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} ${!t.isPaid && !isIncome ? 'border-l-4 border-l-rose-500' : isIncome ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-indigo-500'}` },
+                                React.createElement("div", { className: "flex items-center gap-4 flex-1 min-w-0" },
+                                    React.createElement("button", { disabled: isIncome, onClick: () => !isIncome && onToggleStatus(t.id), className: `transition-all shrink-0 ${isIncome || t.isPaid ? 'text-emerald-500' : 'text-rose-500'}` }, isIncome || t.isPaid ? React.createElement(CheckCircle2, { size: 32 }) : React.createElement(XCircle, { size: 32 })),
+                                    React.createElement("div", { className: "min-w-0 flex-1" },
+                                        React.createElement("div", { className: `font-bold text-base truncate ${darkMode ? 'text-slate-100' : 'text-slate-800'}` }, t.description),
+                                        React.createElement("span", { className: `text-[8px] font-black px-2 py-0.5 rounded-full ${isIncome ? 'bg-emerald-500/10 text-emerald-500' : t.isPaid ? 'bg-indigo-500/10 text-indigo-500' : 'bg-rose-500/10 text-rose-500'}` }, isIncome ? 'GELİR' : t.isPaid ? 'GİDER (ÖDENDİ)' : 'BORÇ (ÖDENECEK)')
+                                    )
+                                ),
+                                React.createElement("div", { className: "flex flex-col items-end shrink-0" },
+                                    React.createElement("div", { className: `font-black text-xl tracking-tighter ${isIncome ? 'text-emerald-600' : t.isPaid ? 'text-indigo-600' : 'text-rose-600'}` }, (isIncome ? '+' : '-') + t.amount.toLocaleString('tr-TR') + " ₺"),
+                                    React.createElement("div", { className: "flex gap-2 mt-2" },
+                                        React.createElement("button", { onClick: () => onEdit(t), className: `p-2 rounded-xl border ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-500 hover:text-indigo-400' : 'bg-slate-50 border-slate-100 text-slate-400 hover:text-indigo-600'}` }, React.createElement(Edit2, { size: 16 })),
+                                        React.createElement("button", { onClick: () => onDelete(t.id), className: `p-2 rounded-xl border ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-500 hover:text-rose-400' : 'bg-slate-50 border-slate-100 text-slate-400 hover:text-rose-600'}` }, React.createElement(Trash2, { size: 16 }))
+                                    )
+                                )
+                            );
+                        }) : React.createElement("div", { className: "text-center py-20 text-slate-400 font-bold uppercase tracking-widest text-xs border border-dashed rounded-[2.5rem]" }, "Kayıt bulunamadı.")
+                    )
+                )
+            );
+        };
+
+        // Main App
+        const App = () => {
+            const [transactions, setTransactions] = useState(() => {
+                const saved = localStorage.getItem('finans_transactions');
+                return saved ? JSON.parse(saved) : [];
+            });
+
+            const [darkMode, setDarkMode] = useState(() => {
+                const saved = localStorage.getItem('finans_dark_mode');
+                return saved === 'true';
+            });
+
+            const [recurringRules, setRecurringRules] = useState(() => {
+                const saved = localStorage.getItem('finans_recurring_rules');
+                return saved ? JSON.parse(saved) : [];
+            });
+
+            const [isFormOpen, setIsFormOpen] = useState(false);
+            const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+            const [editingTransaction, setEditingTransaction] = useState(null);
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [selectedDate, setSelectedDate] = useState(new Date());
+
+            useEffect(() => { localStorage.setItem('finans_transactions', JSON.stringify(transactions)); }, [transactions]);
+            useEffect(() => { localStorage.setItem('finans_recurring_rules', JSON.stringify(recurringRules)); }, [recurringRules]);
+            useEffect(() => {
+                localStorage.setItem('finans_dark_mode', String(darkMode));
+                if (darkMode) { document.body.classList.add('dark'); document.body.style.backgroundColor = '#020617'; } 
+                else { document.body.classList.remove('dark'); document.body.style.backgroundColor = '#f8fafc'; }
+            }, [darkMode]);
+
+            const stats = useMemo(() => {
+                const monthStart = startOfMonth(selectedDate);
+                const monthEnd = endOfMonth(selectedDate);
+                const monthly = transactions.filter(t => {
+                    const d = parseISO(t.date);
+                    return d >= monthStart && d <= monthEnd;
+                });
+
+                let income = 0; let expense = 0; let paidExpense = 0; let unpaidExpense = 0;
+                monthly.forEach(t => {
+                    if (t.type === TransactionType.INCOME) income += t.amount;
+                    else {
+                        expense += t.amount;
+                        if (t.isPaid) paidExpense += t.amount;
+                        else unpaidExpense += t.amount;
+                    }
+                });
+
+                return {
+                    totalIncome: income, totalExpense: expense, balance: income - expense,
+                    pendingPaymentsCount: monthly.filter(t => t.type === TransactionType.EXPENSE && !t.isPaid).length,
+                    totalPaidExpense: paidExpense, totalUnpaidExpense: unpaidExpense,
+                };
+            }, [transactions, selectedDate]);
+
+            const notificationCount = useMemo(() => {
+                const today = startOfDay(new Date());
+                const nextWeek = addDays(today, 7);
+                return transactions.filter(t => t.type === TransactionType.EXPENSE && !t.isPaid && isBefore(startOfDay(parseISO(t.date)), nextWeek)).length;
+            }, [transactions]);
+
+            const handleAddOrUpdate = (data) => {
+                const { frequency, endDate, ...transactionData } = data;
+                if (editingTransaction) {
+                    setTransactions(prev => prev.map(t => t.id === editingTransaction.id ? { ...transactionData, id: t.id } : t));
+                    setEditingTransaction(null);
+                } else {
+                    if (endDate && endDate !== transactionData.date) {
+                        const days = eachDayOfInterval({ start: parseISO(transactionData.date), end: parseISO(endDate) });
+                        setTransactions(prev => [...days.map(day => ({ ...transactionData, id: crypto.randomUUID(), date: format(day, 'yyyy-MM-dd') })), ...prev]);
+                    } else {
+                        setTransactions(prev => [{ ...transactionData, id: crypto.randomUUID() }, ...prev]);
+                    }
+                }
+                setIsFormOpen(false);
+            };
+
+            const handleToggleStatus = (id) => setTransactions(prev => prev.map(t => t.id === id ? { ...t, isPaid: !t.isPaid } : t));
+            const handleDelete = (id) => { if(window.confirm('Bu kaydı silmek istediğinize emin misiniz?')) setTransactions(prev => prev.filter(t => t.id !== id)); };
+
+            return React.createElement("div", { className: `min-h-screen transition-colors duration-300 ${darkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'} pb-20 md:pb-0 md:pl-64` },
+                // Sidebar
+                React.createElement("aside", { className: `fixed left-0 top-0 h-full w-64 border-r hidden md:flex flex-col p-6 shadow-sm transition-colors duration-300 ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}` },
+                    React.createElement("div", { className: "flex items-center gap-3 mb-10 px-2" },
+                        React.createElement("div", { className: "logo-pulse" }, React.createElement(Logo, { size: 40 })),
+                        React.createElement("h1", { className: "text-2xl font-black tracking-tighter bg-gradient-to-r from-emerald-500 to-indigo-600 bg-clip-text text-transparent" }, "Paradenge")
+                    ),
+                    React.createElement("nav", { className: "space-y-1 flex-1" },
+                        [{ id: 'dashboard', icon: LayoutDashboard, label: 'Panel' }, { id: 'transactions', icon: CalendarIcon, label: 'İşlemler' }, { id: 'recurring', icon: Repeat, label: 'Otomatik' }].map((tab) => 
+                            React.createElement("button", { key: tab.id, onClick: () => setActiveTab(tab.id), className: `w-full flex items-center gap-4 px-4 py-3.5 rounded-2xl transition-all font-bold text-sm ${activeTab === tab.id ? 'bg-indigo-600 text-white dark:bg-indigo-600 dark:text-white' : `hover:bg-slate-50 dark:hover:bg-slate-800 ${darkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-700'}`}` },
+                                React.createElement(tab.icon, { size: 20 }),
+                                React.createElement("span", null, tab.label)
+                            )
+                        )
+                    ),
+                    React.createElement("div", { className: "mt-auto space-y-3" },
+                        React.createElement("button", { onClick: () => setDarkMode(!darkMode), className: `w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border transition-all font-bold text-sm ${darkMode ? 'border-slate-800 bg-slate-800/50 text-slate-300' : 'border-slate-200 bg-slate-50 text-slate-500'}` },
+                            React.createElement("div", { className: "flex items-center gap-3" },
+                                darkMode ? React.createElement(Moon, { size: 18 }) : React.createElement(Sun, { size: 18 }),
+                                React.createElement("span", null, darkMode ? 'Koyu Tema' : 'Açık Tema')
+                            ),
+                            React.createElement("div", { className: `w-10 h-5 rounded-full relative transition-colors ${darkMode ? 'bg-indigo-600' : 'bg-slate-300'}` },
+                                React.createElement("div", { className: `absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${darkMode ? 'left-6' : 'left-1'}` })
+                            )
+                        ),
+                        React.createElement("button", { onClick: () => { setEditingTransaction(null); setIsFormOpen(true); }, className: "w-full bg-indigo-600 text-white py-4 rounded-[1.5rem] font-bold shadow-xl shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 transition-all active:scale-95 flex items-center justify-center gap-2" },
+                            React.createElement(PlusCircle, { size: 20 }), " Yeni Ekle"
+                        )
+                    )
+                ),
+                // Header (Mobile)
+                React.createElement("header", { className: `md:hidden border-b p-5 sticky top-0 z-40 flex items-center justify-between transition-colors duration-300 ${darkMode ? 'bg-slate-900/80 border-slate-800' : 'bg-white/80 border-slate-100'} backdrop-blur-md` },
+                    React.createElement("div", { className: "flex items-center gap-2" },
+                        React.createElement(Logo, { size: 28 }),
+                        React.createElement("h1", { className: "font-black text-xl tracking-tight bg-gradient-to-r from-emerald-500 to-indigo-600 bg-clip-text text-transparent" }, "Paradenge")
+                    ),
+                    React.createElement("div", { className: "flex items-center gap-2" },
+                        React.createElement("button", { onClick: () => setDarkMode(!darkMode), className: `p-2 rounded-xl transition-all ${darkMode ? 'bg-slate-800 text-amber-400' : 'bg-slate-100 text-indigo-600'}` }, darkMode ? React.createElement(Sun, { size: 20 }) : React.createElement(Moon, { size: 20 })),
+                        React.createElement("button", { onClick: () => setIsNotificationsOpen(!isNotificationsOpen), className: `relative p-2 rounded-xl transition-colors ${darkMode ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-50'}` },
+                            React.createElement(Bell, { size: 22 }),
+                            notificationCount > 0 && React.createElement("span", { className: "absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-rose-500 border-2 border-white dark:border-slate-900 rounded-full" })
+                        ),
+                        React.createElement("button", { onClick: () => { setEditingTransaction(null); setIsFormOpen(true); }, className: "bg-indigo-600 text-white p-2 rounded-xl shadow-lg" }, React.createElement(PlusCircle, { size: 22 }))
+                    )
+                ),
+                // Main Content
+                React.createElement("main", { className: "p-5 md:p-10 max-w-6xl mx-auto" },
+                    activeTab === 'dashboard' && React.createElement("div", { className: "animate-in fade-in duration-500" },
+                        React.createElement(Dashboard, { darkMode, stats, transactions, selectedDate, setSelectedDate, onToggleStatus: handleToggleStatus, onDelete: handleDelete, onEdit: (t) => { setEditingTransaction(t); setIsFormOpen(true); } })
+                    ),
+                    activeTab === 'transactions' && React.createElement("div", { className: "animate-in fade-in duration-500" },
+                        React.createElement(TransactionList, { darkMode, transactions, onToggleStatus: handleToggleStatus, onDelete: handleDelete, onEdit: (t) => { setEditingTransaction(t); setIsFormOpen(true); } })
+                    ),
+                    activeTab === 'recurring' && React.createElement("div", { className: `py-20 text-center rounded-[2.5rem] border shadow-sm transition-colors animate-in fade-in duration-500 ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100'}` },
+                        React.createElement(Repeat, { size: 48, className: `mx-auto mb-4 ${darkMode ? 'text-slate-800' : 'text-slate-100'}` }),
+                        React.createElement("h3", { className: "text-lg font-bold" }, "Otomatik İşlemler"),
+                        React.createElement("p", { className: "text-slate-500 mt-2" }, "Bu özellik çok yakında burada olacak.")
+                    )
+                ),
+                // Bottom Nav (Mobile)
+                React.createElement("nav", { className: `md:hidden fixed bottom-5 left-1/2 -translate-x-1/2 w-[92%] border shadow-2xl rounded-[2rem] flex justify-around p-2 z-40 transition-colors duration-300 backdrop-blur-xl ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white/90 border-slate-200'}` },
+                    [{ id: 'dashboard', icon: LayoutDashboard }, { id: 'transactions', icon: CalendarIcon }].map(tab => 
+                        React.createElement("button", { key: tab.id, onClick: () => setActiveTab(tab.id), className: `p-4 rounded-2xl transition-all ${activeTab === tab.id ? 'bg-indigo-600 text-white shadow-lg' : darkMode ? 'text-slate-500 hover:text-slate-400' : 'text-slate-400 hover:text-slate-500'}` },
+                            React.createElement(tab.icon, { size: 22 })
+                        )
+                    )
+                ),
+                // Modals
+                isNotificationsOpen && React.createElement(NotificationCenter, { darkMode, transactions, onClose: () => setIsNotificationsOpen(false), onToggleStatus: handleToggleStatus }),
+                isFormOpen && React.createElement(TransactionForm, { darkMode, onClose: () => setIsFormOpen(false), onSubmit: handleAddOrUpdate, initialData: editingTransaction || undefined })
+            );
+        };
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(React.createElement(App));
+    </script>
+</body>
+</html>
